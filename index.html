@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>儿童国际跳棋</title>
+    <style>
+        body {
+            background-color: #e6faff;
+            font-family: Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            flex-direction: column;
+        }
+        
+        .container {
+            text-align: center;
+            padding: 20px;
+        }
+        
+        h1 {
+            color: #333;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        
+        .mode-selector {
+            margin: 20px 0;
+        }
+        
+        .mode-btn {
+            background-color: #4CAF50;
+            border: none;
+            color: white;
+            padding: 15px 32px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 18px;
+            margin: 4px 2px;
+            cursor: pointer;
+            border-radius: 8px;
+        }
+        
+        .game-info {
+            font-size: 1.5em;
+            margin: 15px 0;
+            color: #333;
+            min-height: 30px;
+        }
+        
+        canvas {
+            border: 3px solid #333;
+            background-color: #f0d9b5;
+            border-radius: 5px;
+        }
+        
+        .restart-btn {
+            background-color: #008CBA;
+            border: none;
+            color: white;
+            padding: 12px 24px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 16px;
+            margin: 20px 2px;
+            cursor: pointer;
+            border-radius: 6px;
+        }
+        
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>儿童国际跳棋</h1>
+        
+        <div id="startScreen">
+            <div class="mode-selector">
+                <button class="mode-btn" onclick="startGame('human')">人机对战</button>
+                <button class="mode-btn" onclick="startGame('two')">双人对战</button>
+            </div>
+        </div>
+        
+        <div id="gameArea" class="hidden">
+            <div class="game-info" id="status">轮到红方走棋</div>
+            <canvas id="chessboard" width="480" height="480"></canvas>
+            <button class="restart-btn" onclick="resetGame()">重新开始</button>
+        </div>
+    </div>
+
+    <script>
+        var BOARD_SIZE = 8;
+        var CELL_SIZE = 60;
+        var RED_PLAYER = 1;
+        var BLACK_PLAYER = -1;
+        var RED_KING = 3;
+        var BLACK_KING = -3;
+        
+        var board = [];
+        var currentPlayer = RED_PLAYER;
+        var selectedPiece = null;
+        var validMoves = [];
+        var gameMode = null;
+        var gameOver = false;
+        
+        var canvas = document.getElementById('chessboard');
+        var ctx = canvas.getContext('2d');
+        var statusDisplay = document.getElementById('status');
+        
+        function initBoard() {
+            board = Array(BOARD_SIZE);
+            for(var i = 0; i < BOARD_SIZE; i++) {
+                board[i] = Array(BOARD_SIZE);
+                for(var j = 0; j < BOARD_SIZE; j++) {
+                    board[i][j] = 0;
+                }
+            }
+            
+            for (var row = 0; row < 3; row++) {
+                for (var col = 0; col < BOARD_SIZE; col++) {
+                    if ((row + col) % 2 === 1) {
+                        board[row][col] = BLACK_PLAYER;
+                    }
+                }
+            }
+            
+            for (var row = 5; row < BOARD_SIZE; row++) {
+                for (var col = 0; col < BOARD_SIZE; col++) {
+                    if ((row + col) % 2 === 1) {
+                        board[row][col] = RED_PLAYER;
+                    }
+                }
+            }
+        }
+        
+        function drawBoard() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            for (var row = 0; row < BOARD_SIZE; row++) {
+                for (var col = 0; col < BOARD_SIZE; col++) {
+                    var x = col * CELL_SIZE;
+                    var y = row * CELL_SIZE;
+                    
+                    if ((row + col) % 2 === 0) {
+                        ctx.fillStyle = '#f0d9b5';
+                    } else {
+                        ctx.fillStyle = '#b58863';
+                    }
+                    
+                    ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+                    
+                    if (validMoves.some(function(move) { 
+                        return move.toRow === row && move.toCol === col; 
+                    })) {
+                        ctx.fillStyle = 'rgba(0, 255, 0, 0.5)';
+                        ctx.beginPath();
+                        ctx.arc(x + CELL_SIZE/2, y + CELL_SIZE/2, 10, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+            
+            for (var row = 0; row < BOARD_SIZE; row++) {
+                for (var col = 0; col < BOARD_SIZE; col++) {
+                    var piece = board[row][col];
+                    if (piece !== 0) {
+                        var x = col * CELL_SIZE + CELL_SIZE / 2;
+                        var y = row * CELL_SIZE + CELL_SIZE / 2;
+                        
+                        if (piece === RED_PLAYER || piece === RED_KING) {
+                            ctx.fillStyle = '#ff4d4d';
+                        } else {
+                            ctx.fillStyle = '#333';
+                        }
+                        
+                        ctx.beginPath();
+                        ctx.arc(x, y, CELL_SIZE / 3, 0, Math.PI * 2);
+                        ctx.fill();
+                        
+                        if (Math.abs(piece) === 3) {
+                            ctx.fillStyle = '#ffd700';
+                            ctx.font = 'bold 20px Arial';
+                            ctx.textAlign = 'center';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText('K', x, y);
+                        }
+                        
+                        if (selectedPiece && selectedPiece.row === row && selectedPiece.col === col) {
+                            ctx.strokeStyle = '#00ff00';
+                            ctx.lineWidth = 3;
+                            ctx.beginPath();
+                            ctx.arc(x, y, CELL_SIZE / 3 + 2, 0, Math.PI * 2);
+                            ctx.stroke();
+                        }
+                    }
+                }
+            }
+        }
+        
+        function getCellFromMouse(e) {
+            var rect = canvas.getBoundingClientRect();
+            var mouseX = e.clientX - rect.left;
+            var mouseY = e.clientY - rect.top;
+            
+            var col = Math.floor(mouseX / CELL_SIZE);
+            var row = Math.floor(mouseY / CELL_SIZE);
+            
+            return { row: row, col: col };
+        }
+        
+        function isValidPosition(row, col) {
+            return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
+        }
+        
+        function isSameColor(piece1, piece2) {
+            return piece1 !== 0 && piece2 !== 0 && 
+                   Math.sign(piece1) === Math.sign(piece2);
+        }
+        
+        function getPossibleMoves(row, col) {
+            var moves = [];
+            var piece = board[row][col];
+            var isKing = Math.abs(piece) === 3;
+            
+            var directions = [];
+            if (piece === RED_PLAYER || isKing) {
+                directions.push({ dr: -1, dc: -1 }, { dr: -1, dc: 1 });
+            }
+            if (piece === BLACK_PLAYER || isKing) {
+                directions.push({ dr: 1, dc: -1 }, { dr: 1, dc: 1 });
+            }
+            
+            for (var i = 0; i < directions.length; i++) {
+                var dir = directions[i];
+                var newRow = row + dir.dr;
+                var newCol = col + dir.dc;
+                
+                if (isValidPosition(newRow, newCol) && board[newRow][newCol] === 0) {
+                    moves.push({
+                        toRow: newRow,
+                        toCol: newCol,
+                        capture: false,
+                        capturedRow: -1,
+                        capturedCol: -1
+                    });
+                }
+            }
+            
+            for (var i = 0; i < directions.length; i++) {
+                var dir = directions[i];
+                var jumpRow = row + 2 * dir.dr;
+                var jumpCol = col + 2 * dir.dc;
+                var midRow = row + dir.dr;
+                var midCol = col + dir.dc;
+                
+                if (isValidPosition(jumpRow, jumpCol) && 
+                    board[jumpRow][jumpCol] === 0 &&
+                    isValidPosition(midRow, midCol) &&
+                    board[midRow][midCol] !== 0 &&
+                    !isSameColor(piece, board[midRow][midCol])) {
+                    
+                    moves.push({
+                        toRow: jumpRow,
+                        toCol: jumpCol,
+                        capture: true,
+                        capturedRow: midRow,
+                        capturedCol: midCol
+                    });
+                }
+            }
+            
+            return moves;
+        }
+        
+        function hasJumpOpportunity(player) {
+            for (var row = 0; row < BOARD_SIZE; row++) {
+                for (var col = 0; col < BOARD_SIZE; col++) {
+                    if (Math.sign(board[row][col]) === player) {
+                        var moves = getPossibleMoves(row, col);
+                        for(var i = 0; i < moves.length; i++) {
+                            if (moves[i].capture) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        
+        function getAllValidMoves(player) {
+            var allMoves = [];
+            var mustJump = hasJumpOpportunity(player);
+            
+            for (var row = 0; row < BOARD_SIZE; row++) {
+                for (var col = 0; col < BOARD_SIZE; col++) {
+                    if (Math.sign(board[row][col]) === player) {
+                        var moves = getPossibleMoves(row, col);
+                        
+                        if (mustJump) {
+                            for(var i = 0; i < moves.length; i++) {
+                                var move = moves[i];
+                                if (move.capture) {
+                                    allMoves.push({
+                                        fromRow: row,
+                                        fromCol: col,
+                                        toRow: move.toRow,
+                                        toCol: move.toCol,
+                                        capture: move.capture,
+                                        capturedRow: move.capturedRow,
+                                        capturedCol: move.capturedCol
+                                    });
+                                }
+                            }
+                        } else {
+                            for(var i = 0; i < moves.length; i++) {
+                                var move = moves[i];
+                                allMoves.push({
+                                    fromRow: row,
+                                    fromCol: col,
+                                    toRow: move.toRow,
+                                    toCol: move.toCol,
+                                    capture: move.capture,
+                                    capturedRow: move.capturedRow,
+                                    capturedCol: move.capturedCol
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            
+            return allMoves;
+        }
+        
+        function movePiece(fromRow, fromCol, toRow, toCol) {
+            var piece = board[fromRow][fromCol];
+            board[toRow][toCol] = piece;
+            board[fromRow][fromCol] = 0;
+            
+            if (piece === RED_PLAYER && toRow === 0) {
+                board[toRow][toCol] = RED_KING;
+            } else if (piece === BLACK_PLAYER && toRow === BOARD_SIZE - 1) {
+                board[toRow][toCol] = BLACK_KING;
+            }
+        }
+        
+        function capturePiece(fromRow, fromCol, toRow, toCol, capturedRow, capturedCol) {
+            movePiece(fromRow, fromCol, toRow, toCol);
+            board[capturedRow][capturedCol] = 0;
+            
+            var nextJumps = getPossibleMoves(toRow, toCol);
+            var jumps = [];
+            for(var i = 0; i < nextJumps.length; i++) {
+                if(nextJumps[i].capture) jumps.push(nextJumps[i]);
+            }
+            
+            if (jumps.length > 0) {
+                selectedPiece = { row: toRow, col: toCol };
+                validMoves = jumps;
+                drawBoard();
+                return true;
+            }
+            
+            return false;
+        }
+        
+        function checkGameOver() {
+            var redCount = 0;
+            var blackCount = 0;
+            
+            for (var row = 0; row < BOARD_SIZE; row++) {
+                for (var col = 0; col < BOARD_SIZE; col++) {
+                    if (board[row][col] > 0) redCount++;
+                    else if (board[row][col] < 0) blackCount++;
+                }
+            }
+            
+            if (redCount === 0) {
+                statusDisplay.textContent = '黑方获胜！';
+                gameOver = true;
+                return true;
+            }
+            
+            if (blackCount === 0) {
+                statusDisplay.textContent = '红方获胜！';
+                gameOver = true;
+                return true;
+            }
+            
+            var currentValidMoves = getAllValidMoves(currentPlayer);
+            if (currentValidMoves.length === 0) {
+                if (currentPlayer === RED_PLAYER) {
+                    statusDisplay.textContent = '黑方获胜！红方无法移动';
+                } else {
+                    statusDisplay.textContent = '红方获胜！黑方无法移动';
+                }
+                gameOver = true;
+                return true;
+            }
+            
+            return false;
+        }
+        
+        function switchPlayer() {
+            currentPlayer = currentPlayer === RED_PLAYER ? BLACK_PLAYER : RED_PLAYER;
+            statusDisplay.textContent = currentPlayer === RED_PLAYER ? '轮到红方走棋' : '轮到黑方走棋';
+            
+            if (gameMode === 'human' && currentPlayer === BLACK_PLAYER && !gameOver) {
+                setTimeout(makeAIMove, 500);
+            }
+        }
+        
+        function makeAIMove() {
+            if (gameOver) return;
+            
+            var moves = getAllValidMoves(BLACK_PLAYER);
+            if (moves.length === 0) return;
+            
+            var randomMove = moves[Math.floor(Math.random() * moves.length)];
+            
+            if (randomMove.capture) {
+                capturePiece(
+                    randomMove.fromRow, 
+                    randomMove.fromCol, 
+                    randomMove.toRow, 
+                    randomMove.toCol, 
+                    randomMove.capturedRow, 
+                    randomMove.capturedCol
+                );
+            } else {
+                movePiece(randomMove.fromRow, randomMove.fromCol, randomMove.toRow, randomMove.toCol);
+            }
+            
+            drawBoard();
+            
+            if (!checkGameOver()) {
+                switchPlayer();
+            }
+        }
+        
+        function handleCanvasClick(e) {
+            if (gameOver) return;
+            
+            var cell = getCellFromMouse(e);
+            var row = cell.row;
+            var col = cell.col;
+            
+            if (!isValidPosition(row, col)) return;
+            
+            if (selectedPiece && validMoves.some(function(move) { 
+                return move.toRow === row && move.toCol === col; 
+            })) {
+                for(var i = 0; i < validMoves.length; i++) {
+                    var move = validMoves[i];
+                    if (move.toRow === row && move.toCol === col) {
+                        if (move.capture) {
+                            var shouldContinue = capturePiece(
+                                selectedPiece.row, 
+                                selectedPiece.col, 
+                                move.toRow, 
+                                move.toCol, 
+                                move.capturedRow, 
+                                move.capturedCol
+                            );
+                            
+                            if (!shouldContinue) {
+                                selectedPiece = null;
+                                validMoves = [];
+                                if (!checkGameOver()) {
+                                    switchPlayer();
+                                }
+                            }
+                        } else {
+                            movePiece(selectedPiece.row, selectedPiece.col, move.toRow, move.toCol);
+                            selectedPiece = null;
+                            validMoves = [];
+                            if (!checkGameOver()) {
+                                switchPlayer();
+                            }
+                        }
+                        
+                        drawBoard();
+                        return;
+                    }
+                }
+            }
+            
+            if (board[row][col] !== 0 && Math.sign(board[row][col]) === currentPlayer) {
+                selectedPiece = { row: row, col: col };
+                validMoves = getPossibleMoves(row, col);
+                
+                var jumpMoves = [];
+                if (hasJumpOpportunity(currentPlayer)) {
+                    for(var i = 0; i < validMoves.length; i++) {
+                        if(validMoves[i].capture) jumpMoves.push(validMoves[i]);
+                    }
+                    validMoves = jumpMoves;
+                }
+                
+                drawBoard();
+            }
+        }
+        
+        function startGame(mode) {
+            gameMode = mode;
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('gameArea').classList.remove('hidden');
+            resetGame();
+        }
+        
+        function resetGame() {
+            initBoard();
+            currentPlayer = RED_PLAYER;
+            selectedPiece = null;
+            validMoves = [];
+            gameOver = false;
+            statusDisplay.textContent = '轮到红方走棋';
+            drawBoard();
+        }
+        
+        canvas.addEventListener('click', handleCanvasClick);
+        
+        initBoard();
+        drawBoard();
+    </script>
+</body>
+</html>
